@@ -13,7 +13,7 @@ export default async function UserManagePage() {
   // ดึงผู้ใช้ทั้งหมด + username จาก sso_identities
   const { data: users } = await supabase
     .from("user_profiles")
-    .select("id, full_name, role, house_color, assigned_sports, is_active")
+    .select("id, full_name, role, house_color, assigned_sports, is_active, can_manage_deductions")
     .order("role")
     .order("full_name");
 

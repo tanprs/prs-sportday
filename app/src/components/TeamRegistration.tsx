@@ -398,14 +398,17 @@ export function TeamRegistration({
     (s) => s.grade_group === gradeGroup && s.gender_type === genderType
   );
 
+  // sport_captain/house_captain แก้ไขรายชื่อได้จนกว่าทีมจะถูก "ล็อก" — ไม่ผูก
+  // กับ status='draft' หรือช่วงเปิดรับลงทะเบียนอีกต่อไป (ดู
+  // 0013_captain_edit_after_submit.sql) เพื่อให้แก้ไขทีมที่ส่งไปแล้วได้
   const canEditRoster =
     !!team &&
     (role === "admin" ||
       role === "teacher" ||
-      (role === "house_teacher" && team.status !== "locked") ||
-      ((role === "sport_captain" || role === "house_captain") &&
-        team.status === "draft" &&
-        windowOpen === true));
+      role === "house_teacher" ||
+      role === "sport_captain" ||
+      role === "house_captain") &&
+    team.status !== "locked";
 
   const canCreateTeam =
     role === "admin" ||

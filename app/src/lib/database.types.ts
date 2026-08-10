@@ -71,6 +71,51 @@ export type Database = {
         }
         Relationships: []
       }
+      house_score_deductions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          house_color: string
+          id: string
+          points: number
+          reason: string
+          type: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          house_color: string
+          id?: string
+          points: number
+          reason: string
+          type?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          house_color?: string
+          id?: string
+          points?: number
+          reason?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "house_score_deductions_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "user_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "house_score_deductions_house_color_fkey"
+            columns: ["house_color"]
+            isOneToOne: false
+            referencedRelation: "houses"
+            referencedColumns: ["house_color"]
+          },
+        ]
+      }
       houses: {
         Row: {
           house_color: string
@@ -613,6 +658,7 @@ export type Database = {
       user_profiles: {
         Row: {
           assigned_sports: string[] | null
+          can_manage_deductions: boolean
           created_at: string | null
           full_name: string
           house_color: string | null
@@ -622,6 +668,7 @@ export type Database = {
         }
         Insert: {
           assigned_sports?: string[] | null
+          can_manage_deductions?: boolean
           created_at?: string | null
           full_name: string
           house_color?: string | null
@@ -631,6 +678,7 @@ export type Database = {
         }
         Update: {
           assigned_sports?: string[] | null
+          can_manage_deductions?: boolean
           created_at?: string | null
           full_name?: string
           house_color?: string | null
@@ -646,6 +694,7 @@ export type Database = {
     }
     Functions: {
       auth_assigned_sports: { Args: never; Returns: string[] }
+      auth_can_manage_deductions: { Args: never; Returns: boolean }
       auth_house_color: { Args: never; Returns: string }
       auth_role: {
         Args: never

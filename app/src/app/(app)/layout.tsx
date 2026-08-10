@@ -6,12 +6,22 @@ import { logout } from "@/lib/actions/auth";
 import { getTheme } from "@/lib/theme";
 import { MobileNav } from "@/components/MobileNav";
 
-const NAV_ITEMS: { href: string; label: string; roles: string[] | null }[] = [
+// requiresDeductionAccess: สิทธิ์เฉพาะราย (admin เสมอ + คนที่แอดมินตั้ง
+// can_manage_deductions ให้) ไม่ผูกกับ role ใด role หนึ่ง จึงแยกออกจาก
+// filter ตาม `roles` array ปกติด้านล่าง
+const NAV_ITEMS: {
+  href: string;
+  label: string;
+  roles: string[] | null;
+  requiresDeductionAccess?: boolean;
+}[] = [
   { href: "/dashboard", label: "หน้าหลัก", roles: null },
   { href: "/teams", label: "ทีม / การลงทะเบียน", roles: null },
   { href: "/matches", label: "ตารางแข่ง / ผลการแข่ง", roles: null },
   { href: "/results", label: "สรุปผลรายวัน", roles: null },
+  { href: "/rules/esport", label: "กฎการแข่งขัน E-sport", roles: null },
   { href: "/admin", label: "ผู้ดูแลระบบ", roles: ["admin", "teacher"] },
+  { href: "/deductions", label: "คะแนนสี", roles: null, requiresDeductionAccess: true },
   { href: "/profile", label: "โปรไฟล์", roles: null },
 ];
 
@@ -25,9 +35,11 @@ export default async function AppLayout({
 
   const theme = getTheme(profile.house_color);
 
-  const visibleNav = NAV_ITEMS.filter(
-    (item) => !item.roles || item.roles.includes(profile.role)
-  );
+  const canManageDeductions = profile.role === "admin" || profile.can_manage_deductions;
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    if (item.requiresDeductionAccess && !canManageDeductions) return false;
+    return !item.roles || item.roles.includes(profile.role);
+  });
 
   const userSub = [
     ROLE_LABELS_TH[profile.role] ?? profile.role,

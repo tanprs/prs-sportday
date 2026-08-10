@@ -14,6 +14,7 @@ type UserRow = {
   assigned_sports: string[] | null;
   is_active: boolean;
   username: string | null;
+  can_manage_deductions: boolean;
 };
 
 type Sport = {
@@ -64,6 +65,7 @@ export function UserManagePanel({ users, sports, currentUserId }: Props) {
       assigned_sports: u.assigned_sports ?? [],
       is_active: u.is_active,
       full_name: u.full_name,
+      can_manage_deductions: u.can_manage_deductions,
     });
     setError(null);
     setSaved(null);
@@ -107,6 +109,7 @@ export function UserManagePanel({ users, sports, currentUserId }: Props) {
         assigned_sports: ROLE_NEEDS_SPORTS[draft.role ?? ""]
           ? (draft.assigned_sports?.length ? draft.assigned_sports : null)
           : null,
+        can_manage_deductions: draft.can_manage_deductions ?? false,
       })
       .eq("id", userId);
 
@@ -146,6 +149,9 @@ export function UserManagePanel({ users, sports, currentUserId }: Props) {
                     {u.username ? `@${u.username} · ` : ""}
                     {roleLabel(u.role)}
                     {u.house_color ? ` · ${HOUSE_LABELS_TH[u.house_color] ?? u.house_color}` : ""}
+                    {u.can_manage_deductions && (
+                      <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 text-red-600">หักคะแนนสีได้</span>
+                    )}
                   </p>
                 </div>
               </div>
@@ -248,6 +254,19 @@ export function UserManagePanel({ users, sports, currentUserId }: Props) {
                       className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-300"
                     />
                     เปิดใช้งานบัญชีนี้
+                  </label>
+                </div>
+
+                {/* สิทธิ์หักคะแนนสี */}
+                <div className="flex items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={draft.can_manage_deductions ?? false}
+                      onChange={(e) => setDraft((d) => ({ ...d, can_manage_deductions: e.target.checked }))}
+                      className="rounded border-slate-300 text-red-600 focus:ring-red-300"
+                    />
+                    ให้สิทธิ์หัก/ดูคะแนนหักสี (แยกจากคะแนนกีฬา)
                   </label>
                 </div>
 

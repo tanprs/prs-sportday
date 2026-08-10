@@ -27,3 +27,11 @@ export const GENDER_TYPE_LABELS_TH: Record<string, string> = {
   female: "หญิง",
   both: "รวม",
 };
+
+// category ของ sport_types — ใช้จัดกลุ่มหัวข้อในหน้าสรุปการลงทะเบียนตาม
+// ชนิดกีฬา (ดู SportRegistrationSummary ในหน้า /teams)
+export const SPORT_CATEGORY_LABELS_TH: Record<string, string> = {
+  team_sport: "กีฬาประเภททีม",
+  individual: "กีฬาประเภทบุคคล",
+  esport: "อีสปอร์ต",
+};

@@ -1,7 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { HOUSE_LABELS_TH, getCurrentProfile } from "@/lib/auth";
-import { GENDER_TYPE_LABELS_TH } from "@/lib/labels";
+import { GENDER_TYPE_LABELS_TH, SPORT_CATEGORY_LABELS_TH } from "@/lib/labels";
 import { TeamRegistration } from "@/components/TeamRegistration";
+import { TeamsViewTabs } from "@/components/TeamsViewTabs";
+import { SportRegistrationSummary } from "@/components/SportRegistrationSummary";
 
 const STATUS_LABELS_TH: Record<string, string> = {
   draft: "ฉบับร่าง",
@@ -12,6 +14,8 @@ const STATUS_LABELS_TH: Record<string, string> = {
 };
 
 const CAN_REGISTER_ROLES = ["admin", "teacher", "house_teacher", "sport_captain", "house_captain"];
+
+const CATEGORY_ORDER = ["team_sport", "individual", "esport"];
 
 export default async function TeamsPage() {
   const supabase = await createClient();
@@ -47,26 +51,68 @@ export default async function TeamsPage() {
       sub_grade_quota: s.sub_grade_quota as Record<string, number> | null,
     }));
 
-  return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-semibold text-slate-900">
-          ทีม / การลงทะเบียน
-        </h1>
-        <p className="text-sm text-slate-500">
-          แสดงรายการทีมล่าสุด {!profile || !CAN_REGISTER_ROLES.includes(profile.role) ? "" : "— เลื่อนลงเพื่อลงทะเบียนทีมด้วยการสแกน QR"}
-        </p>
-      </div>
+  // ── สรุปตามชนิดกีฬา: สีไหนลงทะเบียนกีฬาอะไรไปแล้วบ้าง + ใครลงบ้าง ──
+  // ดึง id/house_color/sport_id/status ของ "ทุก" ทีม (ไม่จำกัด 50 แถวแบบ
+  // รายการล่าสุดด้านบน) — เก็บ team id ไว้ด้วยเพื่อให้กดดูรายชื่อนักกีฬา
+  // (team_members) ต่อได้จากฝั่ง client โดยไม่ต้อง fetch ทีมทั้งหมดซ้ำ
+  const { data: allTeamRows } = await supabase
+    .from("teams")
+    .select("id, house_color, status, sport_id");
 
-      {profile && CAN_REGISTER_ROLES.includes(profile.role) && (
-        <TeamRegistration
-          currentUserId={profile.id}
-          role={profile.role}
-          houseColor={profile.house_color}
-          initialSports={initialSports}
-        />
-      )}
+  // จัดกลุ่มเป็น sport_id -> house_color -> { count, status, teamIds }
+  // ใช้ plain object แทน Map/Set เพราะต้องส่งเป็น prop ข้าม server/client
+  // boundary ไปให้ SportRegistrationSummary (client component)
+  type CellData = { count: number; status: string; teamIds: string[] };
+  const bySport: Record<string, Record<string, CellData>> = {};
+  const statusesBySport: Record<string, Record<string, Set<string>>> = {};
+  for (const row of allTeamRows ?? []) {
+    if (!row.house_color) continue;
+    bySport[row.sport_id] ??= {};
+    statusesBySport[row.sport_id] ??= {};
+    bySport[row.sport_id][row.house_color] ??= { count: 0, status: "draft", teamIds: [] };
+    statusesBySport[row.sport_id][row.house_color] ??= new Set();
+    const cell = bySport[row.sport_id][row.house_color];
+    cell.count += 1;
+    cell.teamIds.push(row.id);
+    if (row.status) statusesBySport[row.sport_id][row.house_color].add(row.status);
+  }
+  // สถานะเด่นสุดต่อช่อง — เขียว = มีทีมอนุมัติแล้วอย่างน้อย 1, เหลือง = ส่งแล้ว
+  // รออนุมัติ, เทา = ยังเป็นฉบับร่างทั้งหมด, แดง = ตีกลับหมดทุกทีม
+  for (const sportId of Object.keys(bySport)) {
+    for (const houseColor of Object.keys(bySport[sportId])) {
+      const statuses = statusesBySport[sportId][houseColor];
+      const cell = bySport[sportId][houseColor];
+      if (statuses.has("approved") || statuses.has("locked")) cell.status = "approved";
+      else if (statuses.has("submitted")) cell.status = "submitted";
+      else if (statuses.has("draft")) cell.status = "draft";
+      else cell.status = "rejected";
+    }
+  }
 
+  type SportRow = NonNullable<typeof sports>[number];
+  const sportsByCategory = new Map<string, SportRow[]>();
+  for (const s of (sports ?? []).slice().sort((a, b) => {
+    if ((a.sort_order ?? 0) !== (b.sort_order ?? 0)) return (a.sort_order ?? 0) - (b.sort_order ?? 0);
+    if (a.grade_group !== b.grade_group) return a.grade_group.localeCompare(b.grade_group);
+    return (a.gender_type ?? "").localeCompare(b.gender_type ?? "");
+  })) {
+    if (!sportsByCategory.has(s.category)) sportsByCategory.set(s.category, []);
+    sportsByCategory.get(s.category)!.push(s);
+  }
+
+  const summaryCategories = CATEGORY_ORDER.filter((cat) => sportsByCategory.has(cat)).map((cat) => ({
+    category: cat,
+    categoryLabel: SPORT_CATEGORY_LABELS_TH[cat] ?? cat,
+    sports: (sportsByCategory.get(cat) ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      grade_group: s.grade_group,
+      gender_type: s.gender_type,
+    })),
+  }));
+
+  const listView = (
+    <>
       {/* ── Mobile card view ── */}
       <div className="sm:hidden space-y-2">
         {teams && teams.length > 0 ? (
@@ -162,6 +208,39 @@ export default async function TeamsPage() {
           </tbody>
         </table>
       </div>
+    </>
+  );
+
+  const summaryView = (
+    <SportRegistrationSummary
+      categories={summaryCategories}
+      cells={bySport}
+      viewerRole={profile?.role ?? ""}
+      viewerHouseColor={profile?.house_color ?? null}
+    />
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold text-slate-900">
+          ทีม / การลงทะเบียน
+        </h1>
+        <p className="text-sm text-slate-500">
+          แสดงรายการทีมล่าสุด {!profile || !CAN_REGISTER_ROLES.includes(profile.role) ? "" : "— เลื่อนลงเพื่อลงทะเบียนทีมด้วยการสแกน QR"}
+        </p>
+      </div>
+
+      {profile && CAN_REGISTER_ROLES.includes(profile.role) && (
+        <TeamRegistration
+          currentUserId={profile.id}
+          role={profile.role}
+          houseColor={profile.house_color}
+          initialSports={initialSports}
+        />
+      )}
+
+      <TeamsViewTabs listView={listView} summaryView={summaryView} />
     </div>
   );
 }

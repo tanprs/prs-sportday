@@ -30,7 +30,11 @@ function syntheticEmailFor(studentCode: string) {
 // ผูกบัญชีครั้งแรกด้วย claim_code ที่แอดมิน/ครูออกให้
 export async function claimStudentAccount(formData: FormData) {
   const studentCode = String(formData.get("studentCode") ?? "").trim();
-  const claimCode = String(formData.get("claimCode") ?? "").trim();
+  // claimCode: input มี CSS class "uppercase" ที่แสดงผลเป็นตัวใหญ่เฉย ๆ
+  // (text-transform ไม่เปลี่ยนค่าจริงที่พิมพ์) — ถ้านักเรียนพิมพ์ตัวเล็กมา
+  // ต้อง normalize ที่นี่ก่อนเทียบ ไม่งั้น .eq() แบบ case-sensitive จะไม่ match
+  // กับรหัสที่ generateClaimCode() สร้างเป็นตัวใหญ่เสมอ
+  const claimCode = String(formData.get("claimCode") ?? "").trim().toUpperCase();
   const password = String(formData.get("password") ?? "");
   const confirmPassword = String(formData.get("confirmPassword") ?? "");
   const next = String(formData.get("next") ?? "") || "/dashboard";
