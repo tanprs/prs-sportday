@@ -67,6 +67,7 @@ type AttStudent = {
   lastName: string;
   gender: string | null;
   className: string | null;
+  qrCodeData: string | null;
 };
 
 Deno.serve(async (req: Request) => {
@@ -222,6 +223,7 @@ Deno.serve(async (req: Request) => {
     grade_level: string;
     gender: "M" | "F" | null;
     house_color: string | null;
+    qr_code_data: string | null;
   }[] = [];
 
   for (const s of allStudents) {
@@ -237,6 +239,11 @@ Deno.serve(async (req: Request) => {
       grade_level: gradeLevel,
       gender: mapGender(s.gender),
       house_color: houseMap.get(`${gradeLevel}|${s.className}`) ?? null,
+      // ก่อนหน้านี้ไม่เคยดึง/บันทึกฟิลด์นี้เลย ทำให้ students.qr_code_data
+      // เป็น null หมดทุกคน (1,817 คน) แม้ระบบเช็คชื่อจะมี QR จริงอยู่แล้ว —
+      // เป็นสาเหตุที่สแกน QR ตอนรายงานตัวกีฬาสีหาไม่เจอใครเลย (ดูคอมเมนต์
+      // ที่ /api/checkin/scan/route.ts ซึ่ง lookup จากคอลัมน์นี้)
+      qr_code_data: s.qrCodeData ?? null,
     });
   }
 

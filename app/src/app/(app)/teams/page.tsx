@@ -59,6 +59,13 @@ export default async function TeamsPage() {
     .from("teams")
     .select("id, house_color, status, sport_id");
 
+  // ระบบสร้างแถว teams สถานะ draft ไว้ล่วงหน้า 1 แถวต่อสี/ชนิดกีฬาเป็น
+  // scaffold ให้หัวหน้าทีมมากรอกทีหลัง — หลายแถวยังไม่มีใครแตะเลย (0 สมาชิก)
+  // ถ้านับรวมแถวพวกนี้เป็น "ลงทะเบียนแล้ว" หน้าสรุปจะขึ้น ✓ ทั้งที่กดดูแล้ว
+  // ไม่มีรายชื่อใครเลย (ตามที่ครูแจ้ง) จึงต้องกรองทีมที่ยังไม่มีสมาชิกออกก่อน
+  const { data: memberTeamIdRows } = await supabase.from("team_members").select("team_id");
+  const teamIdsWithMembers = new Set((memberTeamIdRows ?? []).map((r) => r.team_id));
+
   // จัดกลุ่มเป็น sport_id -> house_color -> { count, status, teamIds }
   // ใช้ plain object แทน Map/Set เพราะต้องส่งเป็น prop ข้าม server/client
   // boundary ไปให้ SportRegistrationSummary (client component)
@@ -67,6 +74,7 @@ export default async function TeamsPage() {
   const statusesBySport: Record<string, Record<string, Set<string>>> = {};
   for (const row of allTeamRows ?? []) {
     if (!row.house_color) continue;
+    if (!teamIdsWithMembers.has(row.id)) continue; // ทีมยังไม่มีสมาชิก — ไม่นับว่า "ลงทะเบียนแล้ว"
     bySport[row.sport_id] ??= {};
     statusesBySport[row.sport_id] ??= {};
     bySport[row.sport_id][row.house_color] ??= { count: 0, status: "draft", teamIds: [] };

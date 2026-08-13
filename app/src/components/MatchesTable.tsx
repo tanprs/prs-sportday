@@ -170,6 +170,12 @@ export function MatchesTable({
               m.status !== "completed" &&
               m.status !== "cancelled" &&
               (canEditAny || (isReferee && assignedSports.includes(m.sport_id)));
+            // เหมือน logic ของตาราง desktop: ถ้าแมตช์ยังไม่ผูก team_a_id/team_b_id
+            // จริง (เช่น คู่ที่ตั้งจากตารางแข่งด้วยชื่อสีตรง ๆ ใน notes อย่าง
+            // "น้ำเงิน vs แดง" ไม่ใช่ทีมที่ลงทะเบียนไว้) ให้ตกไปโชว์ notes แทน
+            // "-" ทั้งสองฝั่ง — ก่อนหน้านี้มือถือไม่มี fallback นี้เลยทำให้ขึ้น
+            // "-" ว่างเปล่าไม่บอกว่าใครแข่งกับใคร
+            const hasTeamIds = Boolean(m.team_a_id || m.team_b_id);
             const teamA = m.team_a_id ? teamLabel[m.team_a_id] : "-";
             const teamB = m.team_b_id ? teamLabel[m.team_b_id] : "-";
 
@@ -194,13 +200,22 @@ export function MatchesTable({
                 </div>
 
                 {/* score row */}
-                <div className="flex items-center gap-2">
-                  <span className="flex-1 text-center text-sm font-medium text-slate-700 truncate">{teamA}</span>
-                  <span className="shrink-0 font-mono text-lg font-bold text-slate-900 px-2">
-                    {m.score_a ?? 0} - {m.score_b ?? 0}
-                  </span>
-                  <span className="flex-1 text-center text-sm font-medium text-slate-700 truncate">{teamB}</span>
-                </div>
+                {hasTeamIds ? (
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 text-center text-sm font-medium text-slate-700 truncate">{teamA}</span>
+                    <span className="shrink-0 font-mono text-lg font-bold text-slate-900 px-2">
+                      {m.score_a ?? 0} - {m.score_b ?? 0}
+                    </span>
+                    <span className="flex-1 text-center text-sm font-medium text-slate-700 truncate">{teamB}</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center gap-3">
+                    <span className="text-sm font-medium text-slate-700 truncate">{m.notes ?? "- vs -"}</span>
+                    <span className="shrink-0 font-mono text-lg font-bold text-slate-900 px-2">
+                      {m.score_a ?? 0} - {m.score_b ?? 0}
+                    </span>
+                  </div>
+                )}
 
                 {/* actions */}
                 {(showActions && editable) && (

@@ -106,6 +106,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     success: true,
     already: alreadyCheckedIn,
+    student_id: student.id,
     student_name: student.full_name,
     team_id: teamId,
     slot,

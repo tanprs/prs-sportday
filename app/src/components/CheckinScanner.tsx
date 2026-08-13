@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 
-type Checkin = { name: string };
+type RosterMember = { id: string; full_name: string };
 
 type Props = {
   matchId: string;
@@ -13,8 +13,12 @@ type Props = {
   teamACheckedIn: boolean;
   teamBCheckedIn: boolean;
   required: number | null;
-  initialCheckinsA: Checkin[];
-  initialCheckinsB: Checkin[];
+  // รายชื่อสมาชิกทีมทั้งหมด (ทุกคน ไม่ใช่แค่คนที่สแกนแล้ว) — ให้กรรมการเห็น
+  // ล่วงหน้าว่าทีมนี้มีใครบ้าง แล้วขึ้น ✓ ทีละคนตอนสแกนสำเร็จ
+  rosterA: RosterMember[];
+  rosterB: RosterMember[];
+  initialCheckedIdsA: string[];
+  initialCheckedIdsB: string[];
 };
 
 type ScanResult = {
@@ -32,8 +36,10 @@ export function CheckinScanner({
   teamACheckedIn: initA,
   teamBCheckedIn: initB,
   required,
-  initialCheckinsA,
-  initialCheckinsB,
+  rosterA,
+  rosterB,
+  initialCheckedIdsA,
+  initialCheckedIdsB,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -44,14 +50,16 @@ export function CheckinScanner({
   const [scanning, setScanning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<ScanResult | null>(null);
-  const [checkinsA, setCheckinsA] = useState<Checkin[]>(initialCheckinsA);
-  const [checkinsB, setCheckinsB] = useState<Checkin[]>(initialCheckinsB);
+  // เก็บเป็น Set ของ student_id ที่สแกนแล้ว — ใช้จับคู่กับ rosterA/B เพื่อขึ้น
+  // เครื่องหมายถูกหลังชื่อทีละคน แทนที่จะโชว์แค่รายชื่อที่สแกนแล้วลอย ๆ
+  const [checkedIdsA, setCheckedIdsA] = useState<Set<string>>(new Set(initialCheckedIdsA));
+  const [checkedIdsB, setCheckedIdsB] = useState<Set<string>>(new Set(initialCheckedIdsB));
   const [checkedInA, setCheckedInA] = useState(initA);
   const [checkedInB, setCheckedInB] = useState(initB);
   const [processing, setProcessing] = useState(false);
 
-  const countA = checkinsA.length;
-  const countB = checkinsB.length;
+  const countA = checkedIdsA.size;
+  const countB = checkedIdsB.size;
 
   // ── ส่ง QR ไปยัง API ────────────────────────────────────────────────────
   const processQr = useCallback(
@@ -80,18 +88,23 @@ export function CheckinScanner({
             message: `${json.student_name} เคยสแกนแล้ว`,
             slot: json.slot,
           });
+          // เผื่อ roster เดิมยังไม่มี id นี้ในเซ็ต (เช่นสแกนจากเครื่องอื่นมาก่อน) — ใส่เพิ่มให้ตรงสถานะจริง
+          if (json.student_id) {
+            if (json.slot === "a") setCheckedIdsA((prev) => new Set(prev).add(json.student_id));
+            else setCheckedIdsB((prev) => new Set(prev).add(json.student_id));
+          }
         } else {
           setLastResult({
             type: "success",
             message: `✓ ${json.student_name}`,
             slot: json.slot,
           });
-          // อัปเดต checkin list
+          // ขึ้นเครื่องหมายถูกหลังชื่อคนนี้ในรายชื่อทีม
           if (json.slot === "a") {
-            setCheckinsA((prev) => [...prev, { name: json.student_name }]);
+            setCheckedIdsA((prev) => new Set(prev).add(json.student_id));
             if (json.auto_checked_in) setCheckedInA(true);
           } else {
-            setCheckinsB((prev) => [...prev, { name: json.student_name }]);
+            setCheckedIdsB((prev) => new Set(prev).add(json.student_id));
             if (json.auto_checked_in) setCheckedInB(true);
           }
         }
@@ -254,7 +267,7 @@ export function CheckinScanner({
         </div>
       )}
 
-      {/* ── จำนวน check-in ต่อทีม ── */}
+      {/* ── รายชื่อสมาชิกทีม พร้อมเครื่องหมายถูกหลังคนที่รายงานตัวแล้ว ── */}
       <div className="grid grid-cols-2 gap-3">
         {/* ทีม A */}
         <div className={`rounded-xl border p-4 ${checkedInA ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white"}`}>
@@ -264,14 +277,28 @@ export function CheckinScanner({
           </div>
           <p className="text-3xl font-bold text-slate-900">
             {countA}
-            {required !== null && (
-              <span className="text-sm font-normal text-slate-400">/{required}</span>
-            )}
+            <span className="text-sm font-normal text-slate-400">/{rosterA.length || required || "-"}</span>
           </p>
-          <div className="mt-2 space-y-0.5 max-h-28 overflow-y-auto">
-            {checkinsA.map((c, i) => (
-              <p key={i} className="text-xs text-slate-600 truncate">· {c.name}</p>
-            ))}
+          <div className="mt-2 space-y-1 max-h-52 overflow-y-auto">
+            {rosterA.length === 0 ? (
+              <p className="text-xs text-slate-400">ยังไม่มีรายชื่อนักกีฬาในทีมนี้</p>
+            ) : (
+              rosterA.map((m) => {
+                const checked = checkedIdsA.has(m.id);
+                return (
+                  <div key={m.id} className="flex items-center gap-2 text-sm">
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                        checked ? "bg-emerald-500 text-white" : "border border-slate-300 text-transparent"
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <span className={`truncate ${checked ? "text-slate-800" : "text-slate-500"}`}>{m.full_name}</span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -283,14 +310,28 @@ export function CheckinScanner({
           </div>
           <p className="text-3xl font-bold text-slate-900">
             {countB}
-            {required !== null && (
-              <span className="text-sm font-normal text-slate-400">/{required}</span>
-            )}
+            <span className="text-sm font-normal text-slate-400">/{rosterB.length || required || "-"}</span>
           </p>
-          <div className="mt-2 space-y-0.5 max-h-28 overflow-y-auto">
-            {checkinsB.map((c, i) => (
-              <p key={i} className="text-xs text-slate-600 truncate">· {c.name}</p>
-            ))}
+          <div className="mt-2 space-y-1 max-h-52 overflow-y-auto">
+            {rosterB.length === 0 ? (
+              <p className="text-xs text-slate-400">ยังไม่มีรายชื่อนักกีฬาในทีมนี้</p>
+            ) : (
+              rosterB.map((m) => {
+                const checked = checkedIdsB.has(m.id);
+                return (
+                  <div key={m.id} className="flex items-center gap-2 text-sm">
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                        checked ? "bg-emerald-500 text-white" : "border border-slate-300 text-transparent"
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <span className={`truncate ${checked ? "text-slate-800" : "text-slate-500"}`}>{m.full_name}</span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
