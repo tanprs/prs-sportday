@@ -186,6 +186,7 @@ export type Database = {
       matches: {
         Row: {
           created_at: string | null
+          esport_result: string | null
           id: string
           loser_match_id: string | null
           loser_slot: string | null
@@ -199,6 +200,10 @@ export type Database = {
           round: Database["public"]["Enums"]["match_round"]
           score_a: number | null
           score_b: number | null
+          score_blue: number | null
+          score_green: number | null
+          score_red: number | null
+          score_yellow: number | null
           sport_id: string
           status: Database["public"]["Enums"]["match_status"] | null
           team_a_checked_in: boolean
@@ -210,6 +215,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
+          esport_result?: string | null
           id?: string
           loser_match_id?: string | null
           loser_slot?: string | null
@@ -223,6 +229,10 @@ export type Database = {
           round: Database["public"]["Enums"]["match_round"]
           score_a?: number | null
           score_b?: number | null
+          score_blue?: number | null
+          score_green?: number | null
+          score_red?: number | null
+          score_yellow?: number | null
           sport_id: string
           status?: Database["public"]["Enums"]["match_status"] | null
           team_a_checked_in?: boolean
@@ -234,6 +244,7 @@ export type Database = {
         }
         Update: {
           created_at?: string | null
+          esport_result?: string | null
           id?: string
           loser_match_id?: string | null
           loser_slot?: string | null
@@ -247,6 +258,10 @@ export type Database = {
           round?: Database["public"]["Enums"]["match_round"]
           score_a?: number | null
           score_b?: number | null
+          score_blue?: number | null
+          score_green?: number | null
+          score_red?: number | null
+          score_yellow?: number | null
           sport_id?: string
           status?: Database["public"]["Enums"]["match_status"] | null
           team_a_checked_in?: boolean

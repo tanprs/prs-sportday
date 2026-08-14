@@ -21,18 +21,42 @@ type Match = {
   team_b_id: string | null;
   team_a_checked_in: boolean;
   team_b_checked_in: boolean;
+  esport_result: string | null;
+  score_red: number | null;
+  score_yellow: number | null;
+  score_green: number | null;
+  score_blue: number | null;
 };
 
 type Props = {
   matches: Match[];
   sportLabel: Record<string, string>;   // sport_id → label
   sportName: Record<string, string>;    // sport_id → name only (for filter grouping)
+  sportIsEsport: Record<string, boolean>;   // sport_id → เป็น e-sport ไหม (ข้ามระบบผูกทีม ใช้ช่องผลข้อความแทน)
+  sportIsCombined: Record<string, boolean>; // sport_id → เป็นรายการ "รวม" ไหม (ทุกสีแข่งพร้อมกัน ใช้คะแนนแยกรายสี)
   teamLabel: Record<string, string>;    // team_id  → label
   canEditAny: boolean;
   showActions: boolean;
   assignedSports: string[];
   isReferee: boolean;
 };
+
+// ป้ายคะแนนแยกรายสีของรายการ "รวม" (Valorant, Free Fire) — ใช้ทั้งการ์ดมือถือ
+// และตาราง desktop แทนที่ "score_a - score_b" ซึ่งไม่มีความหมายกับรายการที่
+// ทุกสีแข่งพร้อมกันไม่ใช่ตัวต่อตัว
+const HOUSE_SCORE_LABELS: [label: string, key: "score_red" | "score_yellow" | "score_green" | "score_blue"][] = [
+  ["แดง", "score_red"],
+  ["เหลือง", "score_yellow"],
+  ["เขียว", "score_green"],
+  ["น้ำเงิน", "score_blue"],
+];
+
+function combinedScoreText(m: Match): string {
+  const parts = HOUSE_SCORE_LABELS
+    .filter(([, key]) => m[key] !== null)
+    .map(([label, key]) => `${label} ${m[key]}`);
+  return parts.length > 0 ? parts.join(" · ") : "ยังไม่กรอกผล";
+}
 
 // ─── constants ───────────────────────────────────────────────────────────────
 
@@ -55,6 +79,8 @@ export function MatchesTable({
   matches,
   sportLabel,
   sportName,
+  sportIsEsport,
+  sportIsCombined,
   teamLabel,
   canEditAny,
   showActions,
@@ -166,10 +192,12 @@ export function MatchesTable({
       <div className="md:hidden space-y-2">
         {filtered.length > 0 ? (
           filtered.map((m) => {
-            const editable =
-              m.status !== "completed" &&
-              m.status !== "cancelled" &&
-              (canEditAny || (isReferee && assignedSports.includes(m.sport_id)));
+            // เดิมล็อกไม่ให้แก้เมื่อ status เป็น completed/cancelled แล้ว — ครู
+            // แจ้งว่ากรรมการต้องแก้ผลที่บันทึกไปแล้วได้ (พิมพ์คะแนนผิด ฯลฯ)
+            // จึงเปิดให้แก้ได้ทุกสถานะสำหรับคนที่มีสิทธิ์ (admin/teacher ทุกนัด,
+            // ผู้ตัดสินเฉพาะกีฬาที่ได้รับมอบหมาย) — ป้องกันการกดพลาดด้วย popup
+            // ยืนยันก่อนบันทึกจริงใน MatchScoreEntry แทน
+            const editable = canEditAny || (isReferee && assignedSports.includes(m.sport_id));
             // เหมือน logic ของตาราง desktop: ถ้าแมตช์ยังไม่ผูก team_a_id/team_b_id
             // จริง (เช่น คู่ที่ตั้งจากตารางแข่งด้วยชื่อสีตรง ๆ ใน notes อย่าง
             // "น้ำเงิน vs แดง" ไม่ใช่ทีมที่ลงทะเบียนไว้) ให้ตกไปโชว์ notes แทน
@@ -178,6 +206,8 @@ export function MatchesTable({
             const hasTeamIds = Boolean(m.team_a_id || m.team_b_id);
             const teamA = m.team_a_id ? teamLabel[m.team_a_id] : "-";
             const teamB = m.team_b_id ? teamLabel[m.team_b_id] : "-";
+            const isCombined = sportIsCombined[m.sport_id] ?? false;
+            const isEsport = sportIsEsport[m.sport_id] ?? false;
 
             return (
               <div key={m.id} className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
@@ -199,8 +229,17 @@ export function MatchesTable({
                   )}
                 </div>
 
-                {/* score row */}
-                {hasTeamIds ? (
+                {/* score row — รายการ "รวม" (Valorant, Free Fire) โชว์คะแนนแยกราย
+                    สี, e-sport ทั่วไปโชว์ข้อความผลที่กรอกไว้, กีฬาปกติโชว์สกอร์
+                    2 ฝั่งตามเดิม */}
+                {isCombined ? (
+                  <p className="text-center text-sm font-medium text-slate-700">{combinedScoreText(m)}</p>
+                ) : isEsport ? (
+                  <div className="flex items-center justify-center gap-3">
+                    <span className="text-sm font-medium text-slate-700 truncate">{m.notes ?? "- vs -"}</span>
+                    <span className="shrink-0 text-sm font-medium text-slate-900">{m.esport_result ?? "ยังไม่กรอกผล"}</span>
+                  </div>
+                ) : hasTeamIds ? (
                   <div className="flex items-center gap-2">
                     <span className="flex-1 text-center text-sm font-medium text-slate-700 truncate">{teamA}</span>
                     <span className="shrink-0 font-mono text-lg font-bold text-slate-900 px-2">
@@ -231,6 +270,13 @@ export function MatchesTable({
                       teamBName={m.team_b_id ? teamLabel[m.team_b_id] : undefined}
                       initialCheckedInA={m.team_a_checked_in}
                       initialCheckedInB={m.team_b_checked_in}
+                      isEsport={isEsport}
+                      isCombined={isCombined}
+                      initialEsportResult={m.esport_result}
+                      initialScoreRed={m.score_red}
+                      initialScoreYellow={m.score_yellow}
+                      initialScoreGreen={m.score_green}
+                      initialScoreBlue={m.score_blue}
                     />
                   </div>
                 )}
@@ -274,10 +320,9 @@ export function MatchesTable({
           <tbody>
             {filtered.length > 0 ? (
               filtered.map((m) => {
-                const editable =
-                  m.status !== "completed" &&
-                  m.status !== "cancelled" &&
-                  (canEditAny || (isReferee && assignedSports.includes(m.sport_id)));
+                const editable = canEditAny || (isReferee && assignedSports.includes(m.sport_id));
+                const isCombined = sportIsCombined[m.sport_id] ?? false;
+                const isEsport = sportIsEsport[m.sport_id] ?? false;
 
                 return (
                   <tr key={m.id} className="border-t border-slate-100 hover:bg-slate-50">
@@ -294,8 +339,14 @@ export function MatchesTable({
                           (m.team_b_id ? teamLabel[m.team_b_id] : "-")
                         : (m.notes ?? "- vs -")}
                     </td>
-                    <td className="px-4 py-3 text-center font-mono text-slate-800">
-                      {m.score_a ?? 0} - {m.score_b ?? 0}
+                    <td className="px-4 py-3 text-center text-slate-800">
+                      {isCombined ? (
+                        <span className="text-xs font-medium">{combinedScoreText(m)}</span>
+                      ) : isEsport ? (
+                        <span className="font-mono">{m.esport_result ?? "ยังไม่กรอกผล"}</span>
+                      ) : (
+                        <span className="font-mono">{m.score_a ?? 0} - {m.score_b ?? 0}</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       {m.status ? (
@@ -318,6 +369,13 @@ export function MatchesTable({
                             teamBName={m.team_b_id ? teamLabel[m.team_b_id] : undefined}
                             initialCheckedInA={m.team_a_checked_in}
                             initialCheckedInB={m.team_b_checked_in}
+                            isEsport={isEsport}
+                            isCombined={isCombined}
+                            initialEsportResult={m.esport_result}
+                            initialScoreRed={m.score_red}
+                            initialScoreYellow={m.score_yellow}
+                            initialScoreGreen={m.score_green}
+                            initialScoreBlue={m.score_blue}
                           />
                         ) : (
                           <span className="text-xs text-slate-300">-</span>

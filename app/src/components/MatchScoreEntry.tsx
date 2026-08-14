@@ -30,6 +30,13 @@ export function MatchScoreEntry({
   teamBName,
   initialCheckedInA,
   initialCheckedInB,
+  isEsport,
+  isCombined,
+  initialEsportResult,
+  initialScoreRed,
+  initialScoreYellow,
+  initialScoreGreen,
+  initialScoreBlue,
 }: {
   matchId: string;
   initialScoreA: number | null;
@@ -41,6 +48,17 @@ export function MatchScoreEntry({
   teamBName?: string;
   initialCheckedInA?: boolean;
   initialCheckedInB?: boolean;
+  // e-sport (ม.ต้น/ม.ปลาย แบบไม่ผูกทีม) — ครูสั่งให้ข้ามระบบทีม/เช็คอิน/
+  // walkover ไปเลย มีแค่ "ช่องใส่ผล" ข้อความสั้น ๆ พอ
+  isEsport?: boolean;
+  // รายการ "รวม" (Valorant, Free Fire) — ทุกสีแข่งพร้อมกัน ไม่ใช่ตัวต่อตัว
+  // ต้องมีช่องคะแนนแยกรายสีแทน score_a/score_b
+  isCombined?: boolean;
+  initialEsportResult?: string | null;
+  initialScoreRed?: number | null;
+  initialScoreYellow?: number | null;
+  initialScoreGreen?: number | null;
+  initialScoreBlue?: number | null;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -51,6 +69,21 @@ export function MatchScoreEntry({
   const [status, setStatus] = useState<MatchStatus>(initialStatus);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // ช่องใส่ผลสำหรับ e-sport ทั่วไป (ข้อความอิสระ เช่น "สีแดงชนะ 2-1")
+  const [esportResult, setEsportResult] = useState(initialEsportResult ?? "");
+  // คะแนนแยกรายสีสำหรับรายการ "รวม"
+  const [scoreRed, setScoreRed] = useState(String(initialScoreRed ?? ""));
+  const [scoreYellow, setScoreYellow] = useState(String(initialScoreYellow ?? ""));
+  const [scoreGreen, setScoreGreen] = useState(String(initialScoreGreen ?? ""));
+  const [scoreBlue, setScoreBlue] = useState(String(initialScoreBlue ?? ""));
+
+  // popup ยืนยันก่อนบันทึกจริง — ครูแจ้งว่าตอนนี้เปิดให้กรรมการแก้ผลที่
+  // บันทึกไปแล้วได้ (ไม่ใช่แค่นัดที่ยังไม่จบ) จึงอยากมีหน้าต่างสรุปผลให้
+  // เช็คอีกรอบก่อนกดยืนยันจริง กันกดพลาด/พิมพ์คะแนนผิด
+  const [confirmAction, setConfirmAction] = useState<
+    { type: "save" } | { type: "walkover"; loser: "a" | "b" } | null
+  >(null);
 
   // check-in state
   const [checkedInA, setCheckedInA] = useState(initialCheckedInA ?? false);
@@ -124,6 +157,53 @@ export function MatchScoreEntry({
     router.refresh();
   }
 
+  // บันทึกผลรายการ "รวม" — คะแนนแยกรายสี ไม่มีทีม/ผู้ชนะ/เลื่อนรอบถัดไป
+  // (Valorant, Free Fire ไม่ใช่ระบบตัวต่อตัว)
+  async function handleSaveCombined() {
+    setSaving(true);
+    setError(null);
+
+    const toIntOrNull = (v: string) => (v.trim() === "" ? null : Math.max(0, parseInt(v) || 0));
+
+    const { error: err } = await supabase
+      .from("matches")
+      .update({
+        score_red: toIntOrNull(scoreRed),
+        score_yellow: toIntOrNull(scoreYellow),
+        score_green: toIntOrNull(scoreGreen),
+        score_blue: toIntOrNull(scoreBlue),
+        status,
+        recorded_at: new Date().toISOString(),
+      })
+      .eq("id", matchId);
+
+    setSaving(false);
+    if (err) { setError(err.message); return; }
+    setEditing(false);
+    router.refresh();
+  }
+
+  // บันทึกผล e-sport ทั่วไป — ข้อความอิสระ ไม่มีทีม/ผู้ชนะ/เลื่อนรอบถัดไป
+  // (ครูสั่งให้ข้ามระบบผูกทีมของ e-sport ไปเลย ใช้ระบบบันทึกผลของตัวเอง)
+  async function handleSaveEsport() {
+    setSaving(true);
+    setError(null);
+
+    const { error: err } = await supabase
+      .from("matches")
+      .update({
+        esport_result: esportResult.trim() === "" ? null : esportResult.trim(),
+        status,
+        recorded_at: new Date().toISOString(),
+      })
+      .eq("id", matchId);
+
+    setSaving(false);
+    if (err) { setError(err.message); return; }
+    setEditing(false);
+    router.refresh();
+  }
+
   async function handleSave() {
     setSaving(true);
     setError(null);
@@ -189,43 +269,50 @@ export function MatchScoreEntry({
   if (!editing) {
     return (
       <div className="flex flex-wrap items-center gap-1.5">
-        {/* check-in badges — แตะเพื่อ toggle */}
-        <button
-          onClick={() => handleCheckIn("a")}
-          disabled={savingCheckIn}
-          title={checkedInA ? `${nameA} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameA} ยังไม่รายงานตัว`}
-          className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
-            checkedInA
-              ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-              : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          {checkedInA ? "✓" : "○"} A
-        </button>
-        <button
-          onClick={() => handleCheckIn("b")}
-          disabled={savingCheckIn}
-          title={checkedInB ? `${nameB} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameB} ยังไม่รายงานตัว`}
-          className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
-            checkedInB
-              ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-              : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          {checkedInB ? "✓" : "○"} B
-        </button>
+        {/* check-in badges/สแกน — มีความหมายเฉพาะกีฬาที่ผูกทีมจริง e-sport
+            (ทั้งแบบรวมและแบบทั่วไป) ไม่มีทีม/roster ให้เช็คอิน จึงซ่อนไว้ */}
+        {!isEsport && (
+          <>
+            <button
+              onClick={() => handleCheckIn("a")}
+              disabled={savingCheckIn}
+              title={checkedInA ? `${nameA} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameA} ยังไม่รายงานตัว`}
+              className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
+                checkedInA
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                  : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              {checkedInA ? "✓" : "○"} A
+            </button>
+            <button
+              onClick={() => handleCheckIn("b")}
+              disabled={savingCheckIn}
+              title={checkedInB ? `${nameB} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameB} ยังไม่รายงานตัว`}
+              className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
+                checkedInB
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                  : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
+              }`}
+            >
+              {checkedInB ? "✓" : "○"} B
+            </button>
+          </>
+        )}
         <button
           onClick={() => setEditing(true)}
           className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
         >
-          บันทึกผล
+          {initialStatus === "completed" ? "แก้ไขผล" : "บันทึกผล"}
         </button>
-        <Link
-          href={`/checkin/${matchId}`}
-          className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
-        >
-          📷 สแกน
-        </Link>
+        {!isEsport && (
+          <Link
+            href={`/checkin/${matchId}`}
+            className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
+          >
+            📷 สแกน
+          </Link>
+        )}
       </div>
     );
   }
@@ -234,56 +321,111 @@ export function MatchScoreEntry({
   return (
     <div className="space-y-2.5 py-1">
 
-      {/* ── รายงานตัว ── */}
-      <div>
-        <p className="mb-1 text-xs font-medium text-slate-500">รายงานตัว</p>
-        <div className="flex gap-1.5">
-          <button
-            onClick={() => handleCheckIn("a")}
-            disabled={savingCheckIn}
-            className={`flex-1 rounded border px-2 py-1.5 text-xs font-medium transition ${
-              checkedInA
-                ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            {checkedInA ? "✓ " : "○ "}{nameA}
-          </button>
-          <button
-            onClick={() => handleCheckIn("b")}
-            disabled={savingCheckIn}
-            className={`flex-1 rounded border px-2 py-1.5 text-xs font-medium transition ${
-              checkedInB
-                ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
-            }`}
-          >
-            {checkedInB ? "✓ " : "○ "}{nameB}
-          </button>
+      {isCombined ? (
+        /* ── คะแนนแยกรายสี (Valorant, Free Fire ฯลฯ) ── */
+        <div>
+          <p className="mb-1 text-xs font-medium text-slate-500">คะแนนแต่ละสี</p>
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex items-center gap-1">
+              <span className="w-12 shrink-0 text-xs text-red-600">แดง</span>
+              <input
+                type="number" min={0} value={scoreRed}
+                onChange={(e) => setScoreRed(e.target.value)}
+                className="w-full rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-12 shrink-0 text-xs text-amber-600">เหลือง</span>
+              <input
+                type="number" min={0} value={scoreYellow}
+                onChange={(e) => setScoreYellow(e.target.value)}
+                className="w-full rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-12 shrink-0 text-xs text-emerald-700">เขียว</span>
+              <input
+                type="number" min={0} value={scoreGreen}
+                onChange={(e) => setScoreGreen(e.target.value)}
+                className="w-full rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="w-12 shrink-0 text-xs text-blue-700">น้ำเงิน</span>
+              <input
+                type="number" min={0} value={scoreBlue}
+                onChange={(e) => setScoreBlue(e.target.value)}
+                className="w-full rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+            </div>
+          </div>
         </div>
-      </div>
+      ) : isEsport ? (
+        /* ── ผลการแข่งขัน e-sport (ข้อความอิสระ — ใช้ระบบบันทึกผลของตัวเอง) ── */
+        <div>
+          <p className="mb-1 text-xs font-medium text-slate-500">ผลการแข่งขัน</p>
+          <input
+            type="text"
+            value={esportResult}
+            onChange={(e) => setEsportResult(e.target.value)}
+            placeholder="เช่น สีแดงชนะ 2-1"
+            className="w-full rounded border border-slate-300 px-2 py-1.5 text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+          />
+        </div>
+      ) : (
+        <>
+          {/* ── รายงานตัว ── */}
+          <div>
+            <p className="mb-1 text-xs font-medium text-slate-500">รายงานตัว</p>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => handleCheckIn("a")}
+                disabled={savingCheckIn}
+                className={`flex-1 rounded border px-2 py-1.5 text-xs font-medium transition ${
+                  checkedInA
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {checkedInA ? "✓ " : "○ "}{nameA}
+              </button>
+              <button
+                onClick={() => handleCheckIn("b")}
+                disabled={savingCheckIn}
+                className={`flex-1 rounded border px-2 py-1.5 text-xs font-medium transition ${
+                  checkedInB
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-white text-slate-500 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {checkedInB ? "✓ " : "○ "}{nameB}
+              </button>
+            </div>
+          </div>
 
-      {/* ── คะแนน ── */}
-      <div>
-        <p className="mb-1 text-xs font-medium text-slate-500">คะแนน</p>
-        <div className="flex items-center gap-1">
-          <input
-            type="number"
-            min={0}
-            value={scoreA}
-            onChange={(e) => setScoreA(e.target.value)}
-            className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
-          />
-          <span className="text-xs text-slate-400">vs</span>
-          <input
-            type="number"
-            min={0}
-            value={scoreB}
-            onChange={(e) => setScoreB(e.target.value)}
-            className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
-          />
-        </div>
-      </div>
+          {/* ── คะแนน ── */}
+          <div>
+            <p className="mb-1 text-xs font-medium text-slate-500">คะแนน</p>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={0}
+                value={scoreA}
+                onChange={(e) => setScoreA(e.target.value)}
+                className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+              <span className="text-xs text-slate-400">vs</span>
+              <input
+                type="number"
+                min={0}
+                value={scoreB}
+                onChange={(e) => setScoreB(e.target.value)}
+                className="w-14 rounded border border-slate-300 px-1.5 py-1 text-center text-sm text-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+              />
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ── สถานะ ── */}
       <select
@@ -298,14 +440,14 @@ export function MatchScoreEntry({
 
       {error && <p className="text-xs text-red-600">{error}</p>}
 
-      {/* ── Walkover ── */}
-      {(teamAId || teamBId) && (
+      {/* ── Walkover ── (ไม่เกี่ยวกับ e-sport เพราะไม่มีทีม/roster ผูกไว้) */}
+      {!isEsport && (teamAId || teamBId) && (
         <div className="rounded border border-red-100 bg-red-50 p-2 space-y-1">
           <p className="text-xs font-medium text-red-600">🚩 Walkover (ทีมไม่รายงานตัว)</p>
           <div className="flex gap-1.5">
             {teamBId && (
               <button
-                onClick={() => handleWalkover("a")}
+                onClick={() => setConfirmAction({ type: "walkover", loser: "a" })}
                 disabled={saving}
                 className="flex-1 rounded border border-red-200 bg-white px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
               >
@@ -314,7 +456,7 @@ export function MatchScoreEntry({
             )}
             {teamAId && (
               <button
-                onClick={() => handleWalkover("b")}
+                onClick={() => setConfirmAction({ type: "walkover", loser: "b" })}
                 disabled={saving}
                 className="flex-1 rounded border border-red-200 bg-white px-2 py-1 text-xs text-red-600 hover:bg-red-50 disabled:opacity-50"
               >
@@ -328,7 +470,7 @@ export function MatchScoreEntry({
       {/* ── ปุ่ม ── */}
       <div className="flex gap-1">
         <button
-          onClick={handleSave}
+          onClick={() => setConfirmAction({ type: "save" })}
           disabled={saving}
           className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
         >
@@ -341,12 +483,105 @@ export function MatchScoreEntry({
             setScoreA(String(initialScoreA ?? 0));
             setScoreB(String(initialScoreB ?? 0));
             setStatus(initialStatus);
+            setEsportResult(initialEsportResult ?? "");
+            setScoreRed(String(initialScoreRed ?? ""));
+            setScoreYellow(String(initialScoreYellow ?? ""));
+            setScoreGreen(String(initialScoreGreen ?? ""));
+            setScoreBlue(String(initialScoreBlue ?? ""));
           }}
           className="rounded border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-slate-50"
         >
           ยกเลิก
         </button>
       </div>
+
+      {/* ── popup ยืนยันก่อนบันทึกจริง ── */}
+      {confirmAction && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          onClick={(e) => e.target === e.currentTarget && !saving && setConfirmAction(null)}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h3 className="text-sm font-semibold text-slate-900">ยืนยันการบันทึกผล</h3>
+            <p className="mt-1 text-xs text-slate-500">ตรวจสอบข้อมูลให้ถูกต้องก่อนกดยืนยัน — แก้ไขภายหลังได้ แต่ถ้ามีการเลื่อนทีมเข้ารอบถัดไปแล้ว การแก้จะไม่ย้อนอัตโนมัติ</p>
+
+            {confirmAction.type === "save" && isCombined ? (
+              <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                  <div className="flex justify-between"><span className="text-red-600">แดง</span><span className="font-mono font-semibold">{scoreRed || "-"}</span></div>
+                  <div className="flex justify-between"><span className="text-amber-600">เหลือง</span><span className="font-mono font-semibold">{scoreYellow || "-"}</span></div>
+                  <div className="flex justify-between"><span className="text-emerald-700">เขียว</span><span className="font-mono font-semibold">{scoreGreen || "-"}</span></div>
+                  <div className="flex justify-between"><span className="text-blue-700">น้ำเงิน</span><span className="font-mono font-semibold">{scoreBlue || "-"}</span></div>
+                </div>
+                <p className="text-xs text-slate-500">สถานะ: {STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}</p>
+              </div>
+            ) : confirmAction.type === "save" && isEsport ? (
+              <div className="mt-4 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="text-sm text-slate-800">{esportResult.trim() || "(ยังไม่ได้กรอกผล)"}</p>
+                <p className="text-xs text-slate-500">สถานะ: {STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}</p>
+              </div>
+            ) : confirmAction.type === "save" ? (
+              <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-medium text-slate-800">{nameA}</span>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {Math.max(0, parseInt(scoreA) || 0)} - {Math.max(0, parseInt(scoreB) || 0)}
+                  </span>
+                  <span className="font-medium text-slate-800">{nameB}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>สถานะ: {STATUS_OPTIONS.find((o) => o.value === status)?.label ?? status}</span>
+                  {status === "completed" && (
+                    <span className="font-medium text-emerald-700">
+                      {(() => {
+                        const sa = Math.max(0, parseInt(scoreA) || 0);
+                        const sb = Math.max(0, parseInt(scoreB) || 0);
+                        if (sa > sb) return `ผู้ชนะ: ${nameA}`;
+                        if (sb > sa) return `ผู้ชนะ: ${nameB}`;
+                        return "เสมอ — ไม่มีผู้ชนะ";
+                      })()}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {confirmAction.loser === "a"
+                  ? `${nameA} ไม่รายงานตัว (walkover) → ${nameB} ชนะทันที 0-0`
+                  : `${nameB} ไม่รายงานตัว (walkover) → ${nameA} ชนะทันที 0-0`}
+              </div>
+            )}
+
+            {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
+
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={async () => {
+                  if (confirmAction.type === "save") {
+                    if (isCombined) await handleSaveCombined();
+                    else if (isEsport) await handleSaveEsport();
+                    else await handleSave();
+                  } else {
+                    await handleWalkover(confirmAction.loser);
+                  }
+                  setConfirmAction(null);
+                }}
+                disabled={saving}
+                className="flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {saving ? "กำลังบันทึก..." : "ยืนยันบันทึกผล"}
+              </button>
+              <button
+                onClick={() => setConfirmAction(null)}
+                disabled={saving}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
