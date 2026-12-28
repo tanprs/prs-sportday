@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { HOUSE_LABELS_TH } from "@/lib/labels";
 
 type MatchStatus = "scheduled" | "ongoing" | "completed" | "cancelled";
 
@@ -18,6 +19,12 @@ const STATUS_OPTIONS: { value: MatchStatus; label: string }[] = [
   { value: "completed", label: "จบแล้ว" },
   { value: "cancelled", label: "ยกเลิก" },
 ];
+
+const HOUSE_COLORS = ["red", "yellow", "green", "blue"];
+// prefix ของ value ใน select เมื่อเลือกสีที่ยังไม่มีทีมลงทะเบียนไว้ในกีฬานี้
+// เลย (เช่น สีเขียวไม่ได้ลงทะเบียนแต่มีคนลงแข่งจริง) — ครูขอให้เลือกสีนั้นได้
+// จากในฟอร์มนี้เลย ไม่ต้องไปสร้างทีมที่หน้าลงทะเบียนก่อน
+const CREATE_TEAM_PREFIX = "create:";
 
 export function MatchScoreEntry({
   matchId,
@@ -37,6 +44,10 @@ export function MatchScoreEntry({
   initialScoreYellow,
   initialScoreGreen,
   initialScoreBlue,
+  canEditTeams,
+  sportTeams,
+  sportId,
+  currentUserId,
 }: {
   matchId: string;
   initialScoreA: number | null;
@@ -59,6 +70,14 @@ export function MatchScoreEntry({
   initialScoreYellow?: number | null;
   initialScoreGreen?: number | null;
   initialScoreBlue?: number | null;
+  // ครูแจ้งว่าบางสีไม่ลงทะเบียนแข่ง ทำให้ตอนสร้าง bracket อัตโนมัติ คู่ชิงบาง
+  // คู่ผูกทีมผิด/ไม่มีทีมเลย จึงขอให้แอดมิน/ครูเลือกแก้ทีม A/B ของแมตช์นั้น
+  // เองได้ตรงนี้ — canEditTeams=true เฉพาะ admin/teacher (ไม่ใช่ referee)
+  canEditTeams?: boolean;
+  sportTeams?: { id: string; team_name: string | null; house_color: string }[];
+  // ใช้สร้างทีมใหม่ให้สีที่ไม่มีทีมลงทะเบียนไว้เลย (ดู CREATE_TEAM_PREFIX)
+  sportId?: string;
+  currentUserId?: string | null;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -89,6 +108,98 @@ export function MatchScoreEntry({
   const [checkedInA, setCheckedInA] = useState(initialCheckedInA ?? false);
   const [checkedInB, setCheckedInB] = useState(initialCheckedInB ?? false);
   const [savingCheckIn, setSavingCheckIn] = useState(false);
+
+  // แก้ไขทีม A/B — สำหรับคู่ที่ผูกทีมผิด/ขาดทีม เพราะบางสีไม่ลงทะเบียน แก้ได้
+  // ทีละฝั่ง (ครูขอ: "อยากแก้แค่ฝั่งเดียวไม่ต้องแก้ทั้งชุด") ไม่บังคับเลือก
+  // ทั้งสองฝั่งพร้อมกัน
+  const [editingTeamSlot, setEditingTeamSlot] = useState<"a" | "b" | null>(null);
+  const [teamSlotSel, setTeamSlotSel] = useState("");
+  const [savingTeamSlot, setSavingTeamSlot] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+
+  function houseTeamLabel(t: { team_name: string | null; house_color: string }): string {
+    const houseLabel = HOUSE_LABELS_TH[t.house_color] ?? t.house_color;
+    return t.team_name ? `${houseLabel} — ${t.team_name}` : houseLabel;
+  }
+
+  function openTeamSlotEditor(slot: "a" | "b") {
+    setEditingTeamSlot(slot);
+    setTeamSlotSel((slot === "a" ? teamAId : teamBId) ?? "");
+    setTeamError(null);
+  }
+
+  async function handleSaveTeamSlot() {
+    if (!editingTeamSlot) return;
+    setSavingTeamSlot(true);
+    setTeamError(null);
+
+    let newTeamId: string | null = teamSlotSel || null;
+
+    // เลือกสีที่ยังไม่มีทีมลงทะเบียนไว้เลย (เช่น สีเขียวไม่ได้ลงทะเบียนแต่มีคน
+    // ลงแข่งจริง) — สร้างทีมให้อัตโนมัติก่อน แล้วค่อยผูกเข้าแมตช์นี้
+    if (newTeamId && newTeamId.startsWith(CREATE_TEAM_PREFIX)) {
+      const houseColor = newTeamId.slice(CREATE_TEAM_PREFIX.length);
+      if (!sportId) { setSavingTeamSlot(false); setTeamError("ไม่พบ sportId สำหรับสร้างทีม"); return; }
+      const { data: newTeam, error: createErr } = await supabase
+        .from("teams")
+        .insert({ sport_id: sportId, house_color: houseColor, status: "approved", created_by: currentUserId ?? null })
+        .select("id")
+        .single();
+      if (createErr || !newTeam) {
+        setSavingTeamSlot(false);
+        setTeamError(createErr?.message ?? "สร้างทีมไม่สำเร็จ");
+        return;
+      }
+      newTeamId = newTeam.id;
+    }
+
+    const { error: err } = await supabase
+      .from("matches")
+      .update(editingTeamSlot === "a" ? { team_a_id: newTeamId } : { team_b_id: newTeamId })
+      .eq("id", matchId);
+
+    if (err) { setSavingTeamSlot(false); setTeamError(err.message); return; }
+
+    // ถ้านัดนี้บันทึกผล "จบแล้ว" ไปแล้วก่อนหน้านี้ (ผูกทีมผิด/ขาดทีม) ให้คำนวณ
+    // ผู้ชนะใหม่จากทีมที่แก้ไขแล้ว แล้วเลื่อนทีมที่ถูกต้องไปรอบถัดไป/ชิงที่ 3
+    // ให้อัตโนมัติเลย ไม่ต้องกลับไปกด "บันทึกผล" ซ้ำเอง — แก้ปัญหาที่ครูแจ้งว่า
+    // "ชื่อสีไม่ sync ไปการแข่งครั้งต่อไป"
+    if (initialStatus === "completed") {
+      const finalTeamAId = editingTeamSlot === "a" ? newTeamId : teamAId;
+      const finalTeamBId = editingTeamSlot === "b" ? newTeamId : teamBId;
+      const sa = Math.max(0, initialScoreA ?? 0);
+      const sb = Math.max(0, initialScoreB ?? 0);
+      let newWinnerId: string | null = null;
+      if (sa > sb && finalTeamAId) newWinnerId = finalTeamAId;
+      else if (sb > sa && finalTeamBId) newWinnerId = finalTeamBId;
+
+      await supabase.from("matches").update({ winner_id: newWinnerId }).eq("id", matchId);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: cur } = await (supabase as any)
+        .from("matches")
+        .select("next_match_id, next_slot, loser_match_id, loser_slot")
+        .eq("id", matchId)
+        .single();
+
+      const newLoserId =
+        newWinnerId === finalTeamAId ? finalTeamBId :
+        newWinnerId === finalTeamBId ? finalTeamAId : null;
+
+      if (newWinnerId && cur?.next_match_id && cur?.next_slot) {
+        const payload = cur.next_slot === "a" ? { team_a_id: newWinnerId } : { team_b_id: newWinnerId };
+        await supabase.from("matches").update(payload).eq("id", cur.next_match_id);
+      }
+      if (newLoserId && cur?.loser_match_id && cur?.loser_slot) {
+        const payload = cur.loser_slot === "a" ? { team_a_id: newLoserId } : { team_b_id: newLoserId };
+        await supabase.from("matches").update(payload).eq("id", cur.loser_match_id);
+      }
+    }
+
+    setSavingTeamSlot(false);
+    setEditingTeamSlot(null);
+    router.refresh();
+  }
 
   const nameA = teamAName ?? "ทีม A";
   const nameB = teamBName ?? "ทีม B";
@@ -268,50 +379,113 @@ export function MatchScoreEntry({
   // ── collapsed state ──────────────────────────────────────────────────────
   if (!editing) {
     return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        {/* check-in badges/สแกน — มีความหมายเฉพาะกีฬาที่ผูกทีมจริง e-sport
-            (ทั้งแบบรวมและแบบทั่วไป) ไม่มีทีม/roster ให้เช็คอิน จึงซ่อนไว้ */}
-        {!isEsport && (
-          <>
-            <button
-              onClick={() => handleCheckIn("a")}
-              disabled={savingCheckIn}
-              title={checkedInA ? `${nameA} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameA} ยังไม่รายงานตัว`}
-              className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
-                checkedInA
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                  : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
-              }`}
-            >
-              {checkedInA ? "✓" : "○"} A
-            </button>
-            <button
-              onClick={() => handleCheckIn("b")}
-              disabled={savingCheckIn}
-              title={checkedInB ? `${nameB} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameB} ยังไม่รายงานตัว`}
-              className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
-                checkedInB
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                  : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
-              }`}
-            >
-              {checkedInB ? "✓" : "○"} B
-            </button>
-          </>
-        )}
-        <button
-          onClick={() => setEditing(true)}
-          className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
-        >
-          {initialStatus === "completed" ? "แก้ไขผล" : "บันทึกผล"}
-        </button>
-        {!isEsport && (
-          <Link
-            href={`/checkin/${matchId}`}
-            className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* check-in badges/สแกน — มีความหมายเฉพาะกีฬาที่ผูกทีมจริง e-sport
+              (ทั้งแบบรวมและแบบทั่วไป) ไม่มีทีม/roster ให้เช็คอิน จึงซ่อนไว้ */}
+          {!isEsport && (
+            <>
+              <button
+                onClick={() => handleCheckIn("a")}
+                disabled={savingCheckIn}
+                title={checkedInA ? `${nameA} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameA} ยังไม่รายงานตัว`}
+                className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
+                  checkedInA
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                {checkedInA ? "✓" : "○"} A
+              </button>
+              <button
+                onClick={() => handleCheckIn("b")}
+                disabled={savingCheckIn}
+                title={checkedInB ? `${nameB} รายงานตัวแล้ว (แตะเพื่อยกเลิก)` : `${nameB} ยังไม่รายงานตัว`}
+                className={`rounded px-2 py-0.5 text-xs font-medium border transition ${
+                  checkedInB
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                {checkedInB ? "✓" : "○"} B
+              </button>
+            </>
+          )}
+          <button
+            onClick={() => setEditing(true)}
+            className="rounded px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
           >
-            📷 สแกน
-          </Link>
+            {initialStatus === "completed" ? "แก้ไขผล" : "บันทึกผล"}
+          </button>
+          {!isEsport && (
+            <Link
+              href={`/checkin/${matchId}`}
+              className="rounded px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-50"
+            >
+              📷 สแกน
+            </Link>
+          )}
+          {/* แก้ไขทีม A / ทีม B แยกฝั่งกันได้ — เฉพาะ admin/teacher, เฉพาะกีฬาที่
+              ผูกทีมจริง (ไม่ใช่ e-sport) ใช้แก้ฝั่งที่ผูกทีมผิด/ไม่มีทีมเพราะ
+              บางสีไม่ลงทะเบียน โดยไม่ต้องยุ่งกับอีกฝั่งที่ถูกอยู่แล้ว */}
+          {canEditTeams && !isEsport && (
+            <>
+              <button
+                onClick={() => openTeamSlotEditor("a")}
+                className="rounded px-2 py-1 text-xs font-medium text-amber-600 hover:bg-amber-50"
+              >
+                🔧 แก้ A
+              </button>
+              <button
+                onClick={() => openTeamSlotEditor("b")}
+                className="rounded px-2 py-1 text-xs font-medium text-amber-600 hover:bg-amber-50"
+              >
+                🔧 แก้ B
+              </button>
+            </>
+          )}
+        </div>
+
+        {editingTeamSlot && (
+          <div className="rounded border border-amber-200 bg-amber-50 p-2 space-y-2">
+            <p className="text-xs font-medium text-amber-700">
+              แก้ไขทีม{editingTeamSlot === "a" ? " A" : " B"} ของคู่นี้ (อีกฝั่งไม่เปลี่ยน)
+            </p>
+            <p className="text-[11px] text-amber-600">
+              ถ้านัดนี้จบแล้ว ระบบจะคำนวณผู้ชนะใหม่และเลื่อนทีมที่ถูกต้องไปรอบถัดไปให้อัตโนมัติ
+            </p>
+            <select
+              value={teamSlotSel}
+              onChange={(e) => setTeamSlotSel(e.target.value)}
+              className="w-full rounded border border-slate-300 px-1.5 py-1 text-xs text-slate-700 focus:outline-none focus:ring-1 focus:ring-amber-400"
+            >
+              <option value="">— ไม่ระบุทีม (บาย) —</option>
+              {(sportTeams ?? []).map((t) => (
+                <option key={t.id} value={t.id}>{houseTeamLabel(t)}</option>
+              ))}
+              {HOUSE_COLORS.filter((c) => !(sportTeams ?? []).some((t) => t.house_color === c)).map((c) => (
+                <option key={c} value={`${CREATE_TEAM_PREFIX}${c}`}>
+                  {HOUSE_LABELS_TH[c] ?? c} (ยังไม่ลงทะเบียน — เลือกเพื่อสร้างทีมให้)
+                </option>
+              ))}
+            </select>
+            {teamError && <p className="text-xs text-red-600">{teamError}</p>}
+            <div className="flex gap-1">
+              <button
+                onClick={handleSaveTeamSlot}
+                disabled={savingTeamSlot}
+                className="rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {savingTeamSlot ? "..." : "บันทึก"}
+              </button>
+              <button
+                onClick={() => { setEditingTeamSlot(null); setTeamError(null); }}
+                className="rounded border border-slate-200 px-2.5 py-1 text-xs text-slate-600 hover:bg-white"
+              >
+                ยกเลิก
+              </button>
+            </div>
+          </div>
         )}
       </div>
     );

@@ -19,6 +19,7 @@ const NAV_ITEMS: {
   { href: "/teams", label: "ทีม / การลงทะเบียน", roles: null },
   { href: "/matches", label: "ตารางแข่ง / ผลการแข่ง", roles: null },
   { href: "/results", label: "สรุปผลรายวัน", roles: null },
+  { href: "/champions", label: "สรุปผลจบรายการ", roles: null },
   { href: "/rules/esport", label: "กฎการแข่งขัน E-sport", roles: null },
   { href: "/admin", label: "ผู้ดูแลระบบ", roles: ["admin", "teacher"] },
   { href: "/deductions", label: "คะแนนสี", roles: null, requiresDeductionAccess: true },

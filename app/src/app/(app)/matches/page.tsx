@@ -25,7 +25,7 @@ export default async function MatchesPage() {
     .select("id, name, grade_group, gender_type, category");
   const { data: teams } = await supabase
     .from("teams")
-    .select("id, team_name, house_color");
+    .select("id, team_name, house_color, sport_id");
 
   // sport_id → full label (ฟุตซอล ม.1-2 (ชาย)) — เดิมไม่มีรุ่น/ระดับชั้น
   // (grade_group) ต่อท้าย ทำให้แยกไม่ออกว่าคู่ไหนของรุ่นไหนตอนมีหลายรุ่น
@@ -48,8 +48,15 @@ export default async function MatchesPage() {
   }
 
   const teamLabel: Record<string, string> = {};
+  // sport_id → รายชื่อทีมที่ลงทะเบียนไว้ของกีฬานั้น ใช้ให้แอดมิน/ครูเลือกแก้
+  // คู่แข่งของแมตช์ที่ผูกทีมผิด/ไม่มีทีม (เช่น บางสีไม่ลงทะเบียนแข่ง ทำให้คู่
+  // ชิงลิงก์ทีมผิดตอนสร้าง bracket อัตโนมัติ — ครูแจ้งปัญหานี้)
+  const teamsBySport: Record<string, { id: string; team_name: string | null; house_color: string }[]> = {};
   for (const t of teams ?? []) {
     teamLabel[t.id] = t.team_name ?? t.house_color ?? "-";
+    const arr = teamsBySport[t.sport_id] ?? [];
+    arr.push({ id: t.id, team_name: t.team_name, house_color: t.house_color });
+    teamsBySport[t.sport_id] = arr;
   }
 
   return (
@@ -74,10 +81,12 @@ export default async function MatchesPage() {
         sportIsEsport={sportIsEsport}
         sportIsCombined={sportIsCombined}
         teamLabel={teamLabel}
+        teamsBySport={teamsBySport}
         canEditAny={canEditAny}
         showActions={showActions}
         assignedSports={assignedSports}
         isReferee={isReferee}
+        currentUserId={profile?.id ?? null}
       />
     </div>
   );

@@ -6,6 +6,7 @@ import { SyncRosterButton } from "@/components/SyncRosterButton";
 import { StudentInviteManager } from "@/components/StudentInviteManager";
 import { TeamApprovalManager } from "@/components/TeamApprovalManager";
 import { RegistrationWindowManager } from "@/components/RegistrationWindowManager";
+import { PointsLeaderboardToggle } from "@/components/PointsLeaderboardToggle";
 
 export default async function AdminPage() {
   const profile = await getCurrentProfile();
@@ -70,6 +71,7 @@ export default async function AdminPage() {
       {!isHouseTeacher && (
         <>
           <RegistrationWindowManager currentUserId={profile.id} />
+          <PointsLeaderboardToggle currentUserId={profile.id} />
 
           {/* User management shortcut */}
           <div className="rounded-xl border border-slate-200 bg-white p-5">

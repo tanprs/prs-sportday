@@ -35,10 +35,12 @@ type Props = {
   sportIsEsport: Record<string, boolean>;   // sport_id → เป็น e-sport ไหม (ข้ามระบบผูกทีม ใช้ช่องผลข้อความแทน)
   sportIsCombined: Record<string, boolean>; // sport_id → เป็นรายการ "รวม" ไหม (ทุกสีแข่งพร้อมกัน ใช้คะแนนแยกรายสี)
   teamLabel: Record<string, string>;    // team_id  → label
+  teamsBySport: Record<string, { id: string; team_name: string | null; house_color: string }[]>; // sport_id → ทีมที่ลงทะเบียน (สำหรับแก้ไขคู่แข่ง)
   canEditAny: boolean;
   showActions: boolean;
   assignedSports: string[];
   isReferee: boolean;
+  currentUserId: string | null; // ใช้ตอนสร้างทีมใหม่ให้สีที่ไม่ได้ลงทะเบียน (created_by)
 };
 
 // ป้ายคะแนนแยกรายสีของรายการ "รวม" (Valorant, Free Fire) — ใช้ทั้งการ์ดมือถือ
@@ -82,10 +84,12 @@ export function MatchesTable({
   sportIsEsport,
   sportIsCombined,
   teamLabel,
+  teamsBySport,
   canEditAny,
   showActions,
   assignedSports,
   isReferee,
+  currentUserId,
 }: Props) {
   const [filterDate, setFilterDate] = useState("");
   const [filterSport, setFilterSport] = useState("");
@@ -277,6 +281,10 @@ export function MatchesTable({
                       initialScoreYellow={m.score_yellow}
                       initialScoreGreen={m.score_green}
                       initialScoreBlue={m.score_blue}
+                      canEditTeams={canEditAny}
+                      sportTeams={teamsBySport[m.sport_id] ?? []}
+                      sportId={m.sport_id}
+                      currentUserId={currentUserId}
                     />
                   </div>
                 )}
@@ -376,6 +384,10 @@ export function MatchesTable({
                             initialScoreYellow={m.score_yellow}
                             initialScoreGreen={m.score_green}
                             initialScoreBlue={m.score_blue}
+                            canEditTeams={canEditAny}
+                            sportTeams={teamsBySport[m.sport_id] ?? []}
+                            sportId={m.sport_id}
+                            currentUserId={currentUserId}
                           />
                         ) : (
                           <span className="text-xs text-slate-300">-</span>
